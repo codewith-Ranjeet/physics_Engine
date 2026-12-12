@@ -12,7 +12,7 @@ Circle mass and inertia, box mass and inertia, and convex polygon area/inertia a
 
 Every manifold normal points from collider A toward collider B. Relative contact velocity is B minus A. A closing contact therefore has a negative normal velocity; the solver applies equal and opposite impulses. Contact points are world-space. Circle pairs and circle/edge pairs have one point. Polygon pairs keep up to two overlapping vertices or edge intersections, with a support midpoint fallback.
 
-Circle-circle uses center distance. Circle-polygon uses polygon edge axes plus the axis from the circle to its nearest polygon vertex. Polygon-polygon uses the Separating Axis Theorem on edge normals. Segment-circle uses a closest point on the segment; segment-polygon tests the segment line and projected span. Shape-level AABBs are only broad-phase filters.
+Circle-circle uses center distance. Circle-polygon uses polygon edge axes plus the axis from the circle to its nearest polygon vertex. Polygon-polygon uses the Separating Axis Theorem on edge normals. Segment-circle uses a closest point on the segment; segment-polygon tests the segment line and projected span. Segments can be two-sided or front-face-only. A front-face segment's front normal is derived from its endpoint order as `{tangent.y, -tangent.x}`; objects on the back side are rejected.
 
 Sweep-and-prune sorts proxies by their minimum X bounds, scans until the next minimum exceeds the current maximum, then applies Y overlap and filters. This is simple and suitable for small worlds; large scenes with many overlapping X ranges can degrade toward quadratic work.
 
@@ -22,14 +22,18 @@ The iterative impulse solver includes each contact point's angular lever arm. Re
 
 Sensors report contact transitions and do not receive solver response. Filters use category and mask bit intersection. Matching nonzero group indices override masks: positive groups always collide, negative groups never collide.
 
-Distance joints correct anchor separation. With positive stiffness they act as damped linear springs. Revolute joints correct anchor positions but currently do not constrain relative rotation. The solver has no warm-start impulses, joint limits, or motors.
+Contact impulses are warm-started by matching nearby contact points on the same collider pair with aligned normals. The cache is invalidated when a body's transform or collider geometry changes. It does not yet use persistent feature IDs, so manifold changes can still disrupt stacking.
+
+Distance joints correct anchor separation. With positive stiffness they act as damped linear springs. Revolute joints currently correct anchor positions but do not constrain relative rotation; angular limits and motors are not implemented.
 
 ## Fast bodies and queries
 
-Bodies marked `bullet` request extra fixed substeps so their estimated displacement is limited relative to their smallest circle or box feature. The count is capped by `maxSubSteps`; this is a practical discrete approximation rather than a continuous time-of-impact method.
+Marked dynamic bullet bodies with circle fixtures use swept time-of-impact checks against circle, segment, and convex-polygon fixtures. The sweep uses a swept circle AABB to reject distant candidates, accounts for translational motion of the target, advances the world to the earliest hit, applies a normal impact impulse, and continues through the remaining time. Up to eight impacts are processed per internal step; the existing adaptive substeps remain as an additional fallback.
+
+This CCD path does not cover fast boxes or polygons, sensor sweeps, or target rotation during the sweep. It is not a universal shape cast. Regression tests cover fast circles against thin segments and polygons, oblique trajectories, moving circle targets, and front-face segment behavior.
 
 `queryAABB` returns bodies with at least one fixture bound overlapping the query. `queryPoint` and `overlapCircle` apply the narrow phase to their query shapes. `raycast(origin, translation, maxFraction)` casts a finite displacement through circles, convex polygons, and segments and returns the closest hit. The returned fraction multiplies `translation`.
 
 ## Stability limits
 
-Nearby contact points reuse accumulated impulses for warm starting, but the cache matches world-space positions rather than stable feature IDs. Sleep decisions are independent per body. Very large mass ratios, thin edges, deep overlap, large frame stalls, and dense changing stacks may require lower time steps, more iterations, reasonable scales, or future improvements such as island sleeping, feature-based contact IDs, and swept CCD.
+Sleep decisions are independent per body rather than managed by connected collision islands. Very large mass ratios, thin edges, deep overlap, large frame stalls, and dense changing stacks may require lower time steps, more iterations, and reasonable scales.

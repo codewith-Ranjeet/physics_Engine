@@ -32,7 +32,9 @@ if(PHYSICS2D_BUILD_DEMO)
     add_executable(physics_demo demo/main.cpp)
     target_link_libraries(physics_demo PRIVATE physics2d::physics2d SFML::Graphics)
     target_compile_features(physics_demo PRIVATE cxx_std_17)
-    set_target_properties(physics_demo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    set_target_properties(physics_demo PROPERTIES
+        OUTPUT_NAME "demo"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     if(WIN32)
         add_custom_command(TARGET physics_demo POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

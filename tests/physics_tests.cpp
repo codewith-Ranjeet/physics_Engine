@@ -133,9 +133,49 @@ void timingAndSleepTests() {
     World a=quietWorld(),b=quietWorld();BodyId x=circle(a,{0,0}),y=circle(b,{0,0});a.body(x)->setVelocity({3,0});b.body(y)->setVelocity({3,0});a.step(1.f/30.f);b.stepFixed();b.stepFixed();CHECK(close(a.body(x)->position().x,b.body(y)->position().x));
     WorldSettings s;s.gravity={0,0};s.sleepTime=.08f;World sleeper(s);BodyId id=circle(sleeper,{0,0});for(int i=0;i<20;++i)sleeper.stepFixed();CHECK(!sleeper.body(id)->awake());sleeper.body(id)->applyImpulse({1,0});CHECK(sleeper.body(id)->awake());
 }
+void continuousCollisionTests() {
+    WorldSettings settings; settings.gravity={0,0}; settings.fixedTimeStep=.05f; settings.maxSubSteps=1;
+    {
+        World world(settings); BodyDef wall; wall.type=BodyType::Static; BodyId wallId=world.createBody(wall);
+        world.addSegment(wallId,{0,-4},{0,4}); BodyDef fast; fast.position={-3,0}; fast.velocity={500,0}; fast.bullet=true;
+        BodyId shot=world.createBody(fast); world.addCircle(shot,.025f); world.stepFixed();
+        CHECK(world.body(shot)->position().x<0.f); CHECK(world.body(shot)->velocity().x<1.f);
+    }
+    {
+        World world(settings); BodyDef wall; wall.type=BodyType::Static;
+        BodyId wallId=world.createBody(wall); world.addBox(wallId,8,.025f);
+        BodyDef fast; fast.position={-5,-2}; fast.velocity={600,240}; fast.bullet=true;
+        BodyId shot=world.createBody(fast); world.addCircle(shot,.04f); world.stepFixed();
+        CHECK(world.body(shot)->velocity().length()<650.f);
+        CHECK(world.body(shot)->position().y<2.f);
+    }
+    {
+        World world(settings); BodyDef target; target.position={1,0}; target.velocity={-20,0};
+        BodyId targetId=world.createBody(target); world.addCircle(targetId,.2f);
+        BodyDef fast; fast.position={-3,0}; fast.velocity={100,0}; fast.bullet=true;
+        BodyId shot=world.createBody(fast); world.addCircle(shot,.1f); world.stepFixed();
+        CHECK(world.body(targetId)->velocity().x>-20.f); CHECK(world.body(shot)->velocity().x<100.f);
+    }
+}
+void sidedSegmentTests() {
+    WorldSettings settings; settings.gravity={0,0}; settings.fixedTimeStep=.05f; settings.maxSubSteps=1;
+    BodyDef edge; edge.type=BodyType::Static;
+    World fromFront(settings); BodyId edgeId=fromFront.createBody(edge);
+    fromFront.addSegment(edgeId,{-5,0},{5,0},{},SegmentSidedness::FrontFace);
+    BodyDef frontShot; frontShot.position={0,-1}; frontShot.velocity={0,30}; frontShot.bullet=true;
+    BodyId ball=fromFront.createBody(frontShot); fromFront.addCircle(ball,.25f); fromFront.stepFixed();
+    CHECK(fromFront.body(ball)->position().y<0.f); CHECK(fromFront.body(ball)->velocity().y<=0.f);
+
+    World fromBack(settings); edgeId=fromBack.createBody(edge);
+    fromBack.addSegment(edgeId,{-5,0},{5,0},{},SegmentSidedness::FrontFace);
+    BodyDef backShot; backShot.position={0,1}; backShot.velocity={0,-30}; backShot.bullet=true;
+    BodyId back=fromBack.createBody(backShot); fromBack.addCircle(back,.25f); fromBack.stepFixed();
+    CHECK(fromBack.body(back)->position().y<0.f); CHECK(fromBack.body(back)->velocity().y<0.f);
+}
 }
 int main() {
     mathTests(); broadPhaseTests(); bodyTests(); collisionTests(); materialsAndAdvancedContacts(); worldAndQueryTests(); timingAndSleepTests();
+    continuousCollisionTests(); sidedSegmentTests();
     if (failed) { std::cerr << failed << " test(s) failed\n"; return 1; }
     std::cout << "All physics tests passed.\n"; return 0;
 }

@@ -81,11 +81,12 @@ std::vector<AabbPair> bruteForceAabbPairs(const std::vector<AABB>& bounds);
 std::vector<AabbPair> sweepAndPruneAabbPairs(const std::vector<AABB>& bounds);
 
 enum class BodyType { Static, Dynamic, Kinematic };
+enum class SegmentSidedness { TwoSided, FrontFace };
 
 struct Circle { float radius = 0.5f; };
 struct Box { float width = 1.0f; float height = 1.0f; };
 struct Polygon { std::vector<Vec2> vertices; };
-struct Segment { Vec2 a{}; Vec2 b{}; };
+struct Segment { Vec2 a{}; Vec2 b{}; SegmentSidedness sidedness = SegmentSidedness::TwoSided; };
 using Shape = std::variant<Circle, Box, Polygon, Segment>;
 
 struct Material {
@@ -141,6 +142,19 @@ struct ContactEvent {
     BodyId bodyB = kInvalidBodyId;
     bool sensor = false;
 };
+struct DebugContact {
+    BodyId bodyA = kInvalidBodyId;
+    BodyId bodyB = kInvalidBodyId;
+    Vec2 point{};
+    Vec2 normal{};
+    float penetration = 0.0f;
+};
+struct DebugJoint {
+    BodyId bodyA = kInvalidBodyId;
+    BodyId bodyB = kInvalidBodyId;
+    Vec2 anchorA{};
+    Vec2 anchorB{};
+};
 
 struct DistanceJointDef {
     BodyId bodyA = kInvalidBodyId;
@@ -174,6 +188,12 @@ public:
     bool awake() const { return awake_; }
     bool enabled() const { return def_.enabled; }
     bool bullet() const { return def_.bullet; }
+    bool fixedRotation() const { return def_.fixedRotation; }
+    float linearDamping() const { return def_.linearDamping; }
+    float angularDamping() const { return def_.angularDamping; }
+    float gravityScale() const { return def_.gravityScale; }
+    Vec2 accumulatedForce() const { return force_; }
+    float accumulatedTorque() const { return torque_; }
     std::uint64_t userData() const { return def_.userData; }
     const std::vector<ColliderDef>& colliders() const { return colliders_; }
     Transform transform() const { return {def_.position, def_.rotation}; }
@@ -228,8 +248,18 @@ public:
     bool addCircle(BodyId id, float radius, const ColliderDef& properties = {});
     bool addBox(BodyId id, float width, float height, const ColliderDef& properties = {});
     bool addPolygon(BodyId id, const std::vector<Vec2>& vertices, const ColliderDef& properties = {});
-    bool addSegment(BodyId id, Vec2 a, Vec2 b, const ColliderDef& properties = {});
+    bool addSegment(BodyId id, Vec2 a, Vec2 b, const ColliderDef& properties = {}, SegmentSidedness sidedness = SegmentSidedness::TwoSided);
     bool destroyCollider(BodyId id, std::size_t index);
+    bool updateCollider(BodyId id, std::size_t index, const ColliderDef& definition);
+    bool setTransform(BodyId id, Vec2 position, float rotation);
+    bool setBodyType(BodyId id, BodyType type);
+    bool setBodyMass(BodyId id, float mass);
+    bool setBodyDamping(BodyId id, float linear, float angular);
+    bool setGravityScale(BodyId id, float scale);
+    bool setFixedRotation(BodyId id, bool fixed);
+    bool setBullet(BodyId id, bool bullet);
+    bool setBodyEnabled(BodyId id, bool enabled);
+    void clear();
     JointId createDistanceJoint(const DistanceJointDef& definition);
     JointId createRevoluteJoint(const RevoluteJointDef& definition);
     bool destroyJoint(JointId id);
@@ -243,7 +273,11 @@ public:
     const std::vector<ContactEvent>& contactEvents() const { return events_; }
     const WorldSettings& settings() const { return settings_; }
     void setGravity(Vec2 gravity) { settings_.gravity = gravity; }
+    bool setSettings(const WorldSettings& settings);
     std::size_t bodyCount() const { return bodies_.size(); }
+    std::vector<BodyId> bodyIds() const;
+    std::vector<DebugContact> debugContacts() const;
+    std::vector<DebugJoint> debugJoints() const;
     float interpolationAlpha() const { return accumulator_ / settings_.fixedTimeStep; }
 private:
     struct Joint;

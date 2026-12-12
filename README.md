@@ -9,8 +9,9 @@ A compact C++17 2D rigid-body physics library with an optional SFML 3.1 demo. Th
 - Compound circles, boxes, validated convex polygons, and line segments with per-collider material, filters, sensor, and enabled flags.
 - Sweep-and-prune broad phase; circle, convex polygon, segment, and mixed narrow-phase contacts; up to two polygon contact points.
 - Sequential normal and friction impulses, restitution, positional correction, sensor pairs, and begin/end contact events.
-- Fixed-step accumulator, adaptive substeps for marked fast bodies, distance and spring joints, revolute anchor constraints, AABB candidates, exact point/circle overlap queries, raycasts, and begin/end contact events.
-- A standalone SFML visualization with spawn, pause, reset, and outline controls.
+- Fixed-step accumulator, adaptive substeps, swept time-of-impact handling for marked bullet circles, distance and spring joints, revolute anchor constraints, AABB candidates, exact point/circle overlap queries, raycasts, and begin/end contact events.
+- Two-sided and front-face-only segment collision behavior.
+- An SFML playground with an explicit Spawn Menu and Debug Menu, editable body inspector, direct shape/platform creation, scene controls, and one keyboard-controlled player in the default scene.
 
 The current solver is intentionally small and educational. Known limits are described below and in [the algorithm notes](docs/physics.md).
 
@@ -28,17 +29,24 @@ cmake --build build --config Release
 ctest --test-dir build --output-on-failure
 ```
 
-Run `build/bin/physics_demo.exe`. SFML runtime DLLs are copied beside the demo at build time.
+Run `bin/demo.exe` from the repository, or run `build/bin/demo.exe` after building. SFML runtime DLLs are copied beside the build output.
 
 To build the library and headless tests without SFML, add `-DPHYSICS2D_BUILD_DEMO=OFF`. To build only the library, also add `-DPHYSICS2D_BUILD_TESTS=OFF`. The core target is `physics2d::physics2d`, with public headers under `include/physics2d`.
 
-## Demo controls
+## Playground controls
 
-- **Space**: spawn a circle
-- **P**: pause or resume
-- **R**: reset the scene
-- **F1**: toggle shape outlines
-- **Escape**: quit
+- **W / A / S / D**: move the cyan player (W/S apply vertical thrust; A/D move horizontally)
+- **Space**: jump when the player is touching a surface
+- **P** or the toolbar button: pause or resume
+- **Period** or the toolbar button: advance one fixed physics step
+- **R**: reset the current scene
+- **F1** or **Debug Menu**: show or configure debug overlays
+- **Left click**: select or drag a body; middle-drag pans; mouse wheel zooms
+- **Delete**: delete the selected body; **Escape** clears selection
+
+Open **Spawn Menu** in the top bar to enter spawn position, size, angle, velocity, and material values, then choose **Create Circle**, **Create Box**, or **Create Platform**. A platform is static. Its X/Y position and angle are set in that menu; select an existing platform and edit Position X/Y in the Inspector to move it through the controls. The Circle, Box, and Platform toolbar tools also place a shape at a viewport click.
+
+The default scene contains one controllable player and a floor. Other created dynamic bodies simulate normally but are not player-controlled.
 
 ## Example
 
@@ -71,12 +79,12 @@ docs/                           Architecture, algorithms, and controls
 
 ## Known limitations
 
-- Polygon contacts are clipped to at most two points and nearby points warm-start from the previous step. There are no stable contact feature IDs, so complex piles can still jitter when their manifolds change.
-- Bullet bodies use capped adaptive substeps. This reduces tunneling for ordinary fast movers but is not a swept time-of-impact solver, and extremely fast objects can still pass through thin geometry.
+- Polygon contacts are clipped to at most two points. Warm-starting still matches nearby points rather than stable feature IDs, so complex piles may jitter when their manifolds change.
+- CCD is for marked dynamic bodies with circle fixtures against circles, segments, and convex polygon obstacles. It accounts for targets' translational motion, ignores target rotation during the sweep, and caps impacts per internal step; it is not universal shape casting.
 - Sweep-and-prune is a simple single-axis broad phase. It has no dynamic tree or pair cache; its pair output is checked against brute force in tests.
-- Segment contacts are two-sided. One-way platforms and chain/edge adjacency handling are not implemented.
-- Distance and spring joints are available. Revolute joints keep their anchors together, but have no limits, motors, or angular damping model.
-- Sleeping is per-body and does not build connected islands. Collision events are body-pair begin/end transitions without persistent contact IDs or per-contact callbacks.
+- Segment contacts can be two-sided or front-face-only. Chain/edge adjacency handling is not implemented.
+- Distance and spring joints are available. Revolute joints constrain their anchors but have no angular limits or motor yet.
+- Sleeping is per-body rather than per connected collision island. Collision events are body-pair begin/end transitions without per-contact callbacks.
 - `queryAABB` is an AABB candidate query. `queryPoint` and `overlapCircle` perform narrow-phase shape checks.
 - No constraint graph, CCD guarantee, serialization, renderer abstraction, or cross-platform packaging has been added.
 
