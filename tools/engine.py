@@ -46,6 +46,22 @@ def build(headless=False):
     cmake = find_cmake()
     configure(cmake, headless)
     run([cmake, "--build", str(BUILD_DIR), "--config", "Release"])
+    if not headless and platform.system() == "Windows":
+        publish_demo()
+
+
+def publish_demo():
+    """Copy the demo and its runtime DLLs to the easy-to-find bin folder."""
+    built_bin = BUILD_DIR / "bin"
+    demo = built_bin / "demo.exe"
+    if not demo.is_file():
+        raise RuntimeError("Build completed without producing build/bin/demo.exe.")
+    output_bin = ROOT_DIR / "bin"
+    output_bin.mkdir(exist_ok=True)
+    for artifact in built_bin.iterdir():
+        if artifact.is_file() and (artifact.name == demo.name or artifact.suffix.lower() == ".dll"):
+            shutil.copy2(artifact, output_bin / artifact.name)
+    print("Demo ready: " + str(output_bin / demo.name), flush=True)
 
 
 def main():
@@ -78,7 +94,7 @@ def main():
             run([find_cmake(), "--build", str(BUILD_DIR), "--target", "physics_tests"])
             run([find_cmake(), "--build", str(BUILD_DIR), "--target", "test"])
         elif args.command == "start":
-            exe = BUILD_DIR / "bin" / ("physics_demo.exe" if platform.system() == "Windows" else "physics_demo")
+            exe = BUILD_DIR / "bin" / ("demo.exe" if platform.system() == "Windows" else "demo")
             if not exe.is_file():
                 raise RuntimeError("Demo executable not found. Run 'engine build' first.")
             run([str(exe)])

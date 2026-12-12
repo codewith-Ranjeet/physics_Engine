@@ -5,6 +5,10 @@ build*/
 # executables
 *.exe
 
+# Python cache
+__pycache__/
+*.py[cod]
+
 # dynamic libraries
 *.dll
 

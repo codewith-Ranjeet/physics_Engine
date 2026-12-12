@@ -17,6 +17,8 @@ The current solver is intentionally small and educational. Known limits are desc
 
 ## Build (Windows / MinGW)
 
+For a one-step Windows build, double-click `build.bat` from File Explorer or run it from PowerShell. It configures CMake, compiles the demo, and copies `demo.exe` plus its SFML runtime DLLs into `bin/`. After a successful build, run `bin/demo.exe`. Python, CMake, MinGW, and SFML must be installed as described below.
+
 The tested setup is MinGW-w64 GCC 14.2.0 at `C:/toolchains/mingw64/bin`, CMake 3.31.5, and SFML 3.1.0 at `C:/SFML`. A fresh Windows configure prefers that GCC automatically. These explicit settings also keep the build reproducible:
 
 ```powershell
