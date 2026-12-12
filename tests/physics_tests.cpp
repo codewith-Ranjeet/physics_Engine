@@ -129,6 +129,58 @@ void worldAndQueryTests() {
 
     World ccd=quietWorld();BodyDef vertical;vertical.type=BodyType::Static;BodyId barrier=ccd.createBody(vertical);ccd.addSegment(barrier,{0,-5},{0,5});BodyDef fast;fast.position={-.25f,0};fast.velocity={30,0};fast.bullet=true;BodyId projectile=ccd.createBody(fast);ccd.addCircle(projectile,.05f);ccd.stepFixed();CHECK(ccd.body(projectile)->position().x<0.f);
 }
+void editorMutationApiTests() {
+    World world = quietWorld();
+    BodyDef definition; definition.position = {3.f, 4.f};
+    const BodyId id = world.createBody(definition);
+    CHECK(id != kInvalidBodyId);
+    CHECK(world.addCircle(id, 2.f));
+    CHECK(world.bodyCount() == 1 && world.bodyIds().front() == id);
+
+    CHECK(world.setTransform(id, {8.f, -3.f}, radians(30.f)));
+    CHECK(world.body(id)->position() == Vec2(8.f, -3.f));
+    CHECK(close(world.body(id)->rotation(), radians(30.f)));
+    CHECK(world.setBodyMass(id, 25.f)); CHECK(close(world.body(id)->mass(), 25.f));
+    CHECK(world.setBodyMass(id, 0.f)); CHECK(close(world.body(id)->mass(), 4.f * kPi));
+    CHECK(world.setBodyDamping(id, 0.4f, 0.7f));
+    CHECK(close(world.body(id)->linearDamping(), 0.4f) && close(world.body(id)->angularDamping(), 0.7f));
+    CHECK(world.setGravityScale(id, -0.5f)); CHECK(close(world.body(id)->gravityScale(), -0.5f));
+
+    CHECK(world.setFixedRotation(id, true)); CHECK(close(world.body(id)->inverseInertia(), 0.f));
+    CHECK(world.setFixedRotation(id, false)); CHECK(world.body(id)->inverseInertia() > 0.f);
+    CHECK(world.setBullet(id, true)); CHECK(world.body(id)->bullet());
+    ColliderDef collider = world.body(id)->colliders().front();
+    collider.shape = Circle{3.f}; collider.sensor = true; collider.material.restitution = 0.8f;
+    CHECK(world.updateCollider(id, 0, collider));
+    CHECK(std::get<Circle>(world.body(id)->colliders().front().shape).radius == 3.f);
+    CHECK(world.body(id)->colliders().front().sensor);
+    CHECK(close(world.body(id)->colliders().front().material.restitution, 0.8f));
+
+    CHECK(world.setBodyType(id, BodyType::Kinematic)); CHECK(close(world.body(id)->mass(), 0.f));
+    world.body(id)->setVelocity({5.f, 0.f}); world.stepFixed(); CHECK(world.body(id)->position().x > 8.f);
+    CHECK(world.setBodyType(id, BodyType::Dynamic)); CHECK(world.body(id)->mass() > 0.f);
+    world.body(id)->setVelocity({}); world.body(id)->applyImpulse({world.body(id)->mass(), 0.f});
+    CHECK(close(world.body(id)->velocity().x, 1.f));
+    world.body(id)->setVelocity({}); world.body(id)->applyForce({world.body(id)->mass() * 120.f, 0.f});
+    world.stepFixed(); CHECK(world.body(id)->velocity().x > 0.9f);
+
+    CHECK(world.setBodyEnabled(id, false)); CHECK(!world.body(id)->enabled());
+    CHECK(world.queryPoint(world.body(id)->position()).empty());
+    CHECK(world.setBodyEnabled(id, true)); CHECK(world.body(id)->enabled());
+    CHECK(!world.queryPoint(world.body(id)->position()).empty());
+    CHECK(!world.setBodyMass(999999u, 1.f));
+    CHECK(!world.setBodyDamping(id, -1.f, 0.f));
+
+    world.clear(); CHECK(world.bodyCount() == 0); CHECK(world.debugContacts().empty());
+    const BodyId afterClear = world.createBody(); CHECK(afterClear != id);
+
+    World longStep = quietWorld();
+    WorldSettings settings = longStep.settings(); settings.fixedTimeStep = 0.5f;
+    CHECK(longStep.setSettings(settings)); CHECK(close(longStep.settings().maxFrameTime, 0.5f));
+    BodyDef runner; runner.velocity = {1.f, 0.f}; const BodyId runnerId = longStep.createBody(runner);
+    longStep.step(0.5f); CHECK(close(longStep.body(runnerId)->position().x, 0.5f));
+}
+
 void timingAndSleepTests() {
     World a=quietWorld(),b=quietWorld();BodyId x=circle(a,{0,0}),y=circle(b,{0,0});a.body(x)->setVelocity({3,0});b.body(y)->setVelocity({3,0});a.step(1.f/30.f);b.stepFixed();b.stepFixed();CHECK(close(a.body(x)->position().x,b.body(y)->position().x));
     WorldSettings s;s.gravity={0,0};s.sleepTime=.08f;World sleeper(s);BodyId id=circle(sleeper,{0,0});for(int i=0;i<20;++i)sleeper.stepFixed();CHECK(!sleeper.body(id)->awake());sleeper.body(id)->applyImpulse({1,0});CHECK(sleeper.body(id)->awake());
@@ -174,7 +226,7 @@ void sidedSegmentTests() {
 }
 }
 int main() {
-    mathTests(); broadPhaseTests(); bodyTests(); collisionTests(); materialsAndAdvancedContacts(); worldAndQueryTests(); timingAndSleepTests();
+    mathTests(); broadPhaseTests(); bodyTests(); collisionTests(); materialsAndAdvancedContacts(); worldAndQueryTests(); editorMutationApiTests(); timingAndSleepTests();
     continuousCollisionTests(); sidedSegmentTests();
     if (failed) { std::cerr << failed << " test(s) failed\n"; return 1; }
     std::cout << "All physics tests passed.\n"; return 0;

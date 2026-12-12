@@ -11,7 +11,7 @@ A compact C++17 2D rigid-body physics library with an optional SFML 3.1 demo. Th
 - Sequential normal and friction impulses, restitution, positional correction, sensor pairs, and begin/end contact events.
 - Fixed-step accumulator, adaptive substeps, swept time-of-impact handling for marked bullet circles, distance and spring joints, revolute anchor constraints, AABB candidates, exact point/circle overlap queries, raycasts, and begin/end contact events.
 - Two-sided and front-face-only segment collision behavior.
-- An SFML playground with an explicit Spawn Menu and Debug Menu, editable body inspector, direct shape/platform creation, scene controls, and one keyboard-controlled player in the default scene.
+- An SFML playground with an explicit Spawn Menu and Debug Menu, editable body inspector, direct shape/platform creation, scene controls, and keyboard control for the selected dynamic body.
 
 The current solver is intentionally small and educational. Known limits are described below and in [the algorithm notes](docs/physics.md).
 
@@ -35,18 +35,18 @@ To build the library and headless tests without SFML, add `-DPHYSICS2D_BUILD_DEM
 
 ## Playground controls
 
-- **W / A / S / D**: move the cyan player (W/S apply vertical thrust; A/D move horizontally)
-- **Space**: jump when the player is touching a surface
+- **W / A / S / D**: control the selected dynamic body (W/S apply vertical thrust; A/D move horizontally). If nothing is selected, the default player is controlled.
+- **Space**: jump the selected dynamic body when it touches a non-sensor surface
 - **P** or the toolbar button: pause or resume
 - **Period** or the toolbar button: advance one fixed physics step
 - **R**: reset the current scene
 - **F1** or **Debug Menu**: show or configure debug overlays
-- **Left click**: select or drag a body; middle-drag pans; mouse wheel zooms
+- **Select tool + left click**: select a body and open its Inspector. **Move tool + drag**: move static/kinematic bodies directly or pull dynamic bodies with a spring force. Middle-drag pans; mouse wheel zooms.
 - **Delete**: delete the selected body; **Escape** clears selection
 
 Open **Spawn Menu** in the top bar to enter spawn position, size, angle, velocity, and material values, then choose **Create Circle**, **Create Box**, or **Create Platform**. A platform is static. Its X/Y position and angle are set in that menu; select an existing platform and edit Position X/Y in the Inspector to move it through the controls. The Circle, Box, and Platform toolbar tools also place a shape at a viewport click.
 
-The default scene contains one controllable player and a floor. Other created dynamic bodies simulate normally but are not player-controlled.
+The default scene contains one controllable player and a floor. A dynamic body created from the Spawn Menu is selected automatically and can be controlled immediately. Select any other dynamic body to control it; selecting a static or kinematic body pauses keyboard control until a dynamic body is selected again.
 
 ## Example
 

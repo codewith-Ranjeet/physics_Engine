@@ -416,6 +416,9 @@ bool World::setBodyType(BodyId id, BodyType type) {
     updateMass(*target);
     target->setAwake(type != BodyType::Static);
     if (type == BodyType::Static) { target->def_.velocity = {}; target->def_.angularVelocity = 0; }
+    contacts_.erase(std::remove_if(contacts_.begin(), contacts_.end(), [id](const Contact& c) {
+        return c.a->id_ == id || c.b->id_ == id;
+    }), contacts_.end());
     return true;
 }
 bool World::setBodyMass(BodyId id, float mass) {
@@ -483,7 +486,7 @@ std::vector<DebugContact> World::debugContacts() const {
     std::vector<DebugContact> result;
     for (const Contact& contact : contacts_) {
         for (Vec2 point : contact.m.points)
-            result.push_back({contact.a->id_, contact.b->id_, point, contact.m.normal, contact.m.penetration});
+            result.push_back({contact.a->id_, contact.b->id_, point, contact.m.normal, contact.m.penetration, contact.sensor});
     }
     return result;
 }
@@ -509,6 +512,7 @@ bool World::setSettings(const WorldSettings& settings) {
         || settings.velocityIterations < 1 || settings.positionIterations < 1 || settings.maxSubSteps < 1
         || settings.sleepLinearThreshold < 0 || settings.sleepAngularThreshold < 0 || settings.sleepTime < 0) return false;
     settings_ = settings;
+    settings_.maxFrameTime = std::max(settings_.maxFrameTime, settings_.fixedTimeStep);
     accumulator_ = std::min(accumulator_, settings_.fixedTimeStep);
     return true;
 }

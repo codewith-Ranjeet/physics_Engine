@@ -58,6 +58,7 @@ bool dragging = false;
 bool panning = false;
 bool debugMaster = true;
 bool moveLeft = false, moveRight = false, moveUp = false, moveDown = false;
+bool jumpKeyDown = false;
 std::string spawnMode = "select";
 std::string focusedField;
 std::string fieldBuffer;
@@ -69,6 +70,9 @@ Vec2 dragOffset{};
 Vec2 dragTarget{};
 Vec2 dragLocalAnchor{};
 std::size_t objectScroll = 0;
+BodyId recentForceBody = kInvalidBodyId;
+Vec2 recentForce{};
+float recentForceSeconds = 0.f;
 
 std::string number(float value, int precision = 2) {
     std::ostringstream out;
@@ -76,7 +80,7 @@ std::string number(float value, int precision = 2) {
     return out.str();
 }
 sf::Color bodyColor(const Body& body) {
-    if (body.id() == playerBody) return sf::Color(69, 171, 217);
+    if (body.id() == playerBody || (body.id() == selected && body.type() == BodyType::Dynamic)) return sf::Color(69, 171, 217);
     if (body.type() == BodyType::Static) return sf::Color(74, 164, 125);
     if (body.type() == BodyType::Kinematic) return sf::Color(85, 145, 210);
     return body.awake() ? sf::Color(221, 103, 95) : sf::Color(120, 126, 145);
@@ -155,6 +159,17 @@ void createScene(Scene which) {
     world = World(settings);
     selected = kInvalidBodyId;
     playerBody = kInvalidBodyId;
+    moveLeft = moveRight = moveUp = moveDown = false;
+    jumpKeyDown = false;
+    dragging = false;
+    panning = false;
+    stepRequested = false;
+    focusedField.clear();
+    fieldBuffer.clear();
+    objectScroll = 0;
+    recentForceBody = kInvalidBodyId;
+    recentForce = {};
+    recentForceSeconds = 0.f;
     scene = which;
     paused = false;
     spawnMode = "select";
@@ -274,8 +289,8 @@ bool applyNumericField(const std::string& id, const std::string& raw) {
         else if (id == "timeStep") { if (value <= 0.f) { statusMessage = "Time step must be positive."; return false; } settings.fixedTimeStep = value; }
         else if (id == "simulationSpeed") { if (value <= 0.f || value > 8.f) { statusMessage = "Simulation speed must be in (0, 8]."; return false; } simulationSpeed = value; }
         else {
+            if (value < 1.f || value > 64.f || std::floor(value) != value) { statusMessage = "Solver counts must be integers from 1 to 64."; return false; }
             const int count = static_cast<int>(value);
-            if (count < 1 || count > 64 || static_cast<float>(count) != value) { statusMessage = "Solver counts must be integers from 1 to 64."; return false; }
             if (id == "velocityIterations") settings.velocityIterations = count;
             else if (id == "positionIterations") settings.positionIterations = count;
             else settings.maxSubSteps = count;
@@ -291,21 +306,39 @@ bool applyNumericField(const std::string& id, const std::string& raw) {
         if (id == "posX") position.x = value;
         else if (id == "posY") position.y = value;
         else rotation = radians(value);
-        return world.setTransform(selected, position, rotation);
+        const bool ok = world.setTransform(selected, position, rotation);
+        statusMessage = ok ? "Transform updated." : "Transform edit rejected.";
+        return ok;
     }
     if (id == "velX" || id == "velY") {
+        if (body->type() == BodyType::Static) { statusMessage = "Static bodies cannot have velocity."; return false; }
         Vec2 velocity = body->velocity(); if (id == "velX") velocity.x = value; else velocity.y = value;
         body->setVelocity(velocity); statusMessage = "Velocity updated."; return true;
     }
-    if (id == "angularVelocity") { body->setAngularVelocity(value); statusMessage = "Angular velocity updated."; return true; }
-    if (id == "mass") { if (value < 0.f) { statusMessage = "Mass cannot be negative."; return false; } return world.setBodyMass(selected, value); }
+    if (id == "angularVelocity") {
+        if (body->type() == BodyType::Static || body->fixedRotation()) { statusMessage = "Enable rotation on a moving body first."; return false; }
+        body->setAngularVelocity(value); statusMessage = "Angular velocity updated."; return true;
+    }
+    if (id == "mass") {
+        if (body->type() != BodyType::Dynamic) { statusMessage = "Mass is editable on dynamic bodies only."; return false; }
+        if (value < 0.f) { statusMessage = "Mass cannot be negative."; return false; }
+        const bool ok = world.setBodyMass(selected, value);
+        statusMessage = ok ? "Mass and inertia updated." : "Mass edit rejected.";
+        return ok;
+    }
     if (id == "linearDamping" || id == "angularDamping") {
         float linear = body->linearDamping(), angular = body->angularDamping();
         if (value < 0.f) { statusMessage = "Damping cannot be negative."; return false; }
         if (id == "linearDamping") linear = value; else angular = value;
-        return world.setBodyDamping(selected, linear, angular);
+        const bool ok = world.setBodyDamping(selected, linear, angular);
+        statusMessage = ok ? "Damping updated." : "Damping edit rejected.";
+        return ok;
     }
-    if (id == "gravityScale") return world.setGravityScale(selected, value);
+    if (id == "gravityScale") {
+        const bool ok = world.setGravityScale(selected, value);
+        statusMessage = ok ? "Gravity scale updated." : "Gravity scale edit rejected.";
+        return ok;
+    }
     const ColliderDef* current = selectedCollider(body);
     if (!current) { statusMessage = "Body has no collider to edit."; return false; }
     ColliderDef next = *current;
@@ -338,13 +371,16 @@ void duplicateSelected() {
 void deleteSelected() {
     if (!selected) return;
     if (selected == playerBody) playerBody = kInvalidBodyId;
+    if (selected == recentForceBody) { recentForceBody = kInvalidBodyId; recentForce = {}; recentForceSeconds = 0.f; }
     world.destroyBody(selected); selected = kInvalidBodyId; dragging = false; statusMessage = "Deleted selected body.";
 }
 void applyForceOrImpulse(bool impulse) {
     Body* body = selectedBody();
     if (!body || body->type() != BodyType::Dynamic) { statusMessage = "Select a dynamic body first."; return; }
     const Vec2 value = impulse ? Vec2{impulseX, impulseY} : Vec2{forceX, forceY};
+    if (value.lengthSquared() <= kEpsilon * kEpsilon) { statusMessage = "Enter a non-zero force or impulse first."; return; }
     if (impulse) body->applyImpulse(value); else body->applyForce(value);
+    if (!impulse) { recentForceBody = selected; recentForce = value; recentForceSeconds = 1.f; }
     statusMessage = impulse ? "Impulse applied at the body center." : "Force applied at the body center.";
 }
 
@@ -354,15 +390,20 @@ void handleButton(const std::string& id) {
         if (p == "create") page = Page::Create; else if (p == "inspect") page = Page::Inspect;
         else if (p == "world") page = Page::World; else if (p == "objects") page = Page::Objects; else page = Page::Debug;
     } else if (id == "play") { paused = !paused; statusMessage = paused ? "Simulation paused." : "Simulation running."; }
-    else if (id == "step") { paused = true; stepRequested = true; }
+    else if (id == "step") { paused = true; stepRequested = true; statusMessage = "Advanced one fixed step."; }
     else if (id == "reset") createScene(scene);
-    else if (id == "clear") { world.clear(); selected = kInvalidBodyId; playerBody = kInvalidBodyId; statusMessage = "World cleared."; }
+    else if (id == "clear") {
+        world.clear(); selected = kInvalidBodyId; playerBody = kInvalidBodyId;
+        dragging = false; moveLeft = moveRight = moveUp = moveDown = false; jumpKeyDown = false; stepRequested = false;
+        recentForceBody = kInvalidBodyId; recentForce = {}; recentForceSeconds = 0.f;
+        statusMessage = "World cleared.";
+    }
     else if (id == "circle" || id == "box" || id == "platform") { spawnMode = id; statusMessage = "Click the world to place a " + id + "."; }
     else if (id == "spawn-circle" || id == "spawn-box" || id == "spawn-platform") {
         const std::string kind = id.substr(6);
         spawnAt({creation.positionX, creation.positionY}, kind, true);
     }
-    else if (id == "select" || id == "move") { spawnMode = "select"; statusMessage = id == "move" ? "Move tool: drag an object." : "Select tool active."; }
+    else if (id == "select" || id == "move") { spawnMode = id; statusMessage = id == "move" ? "Move tool active: drag bodies." : "Select tool active: click a body to inspect it."; }
     else if (id == "debugMaster") debugMaster = !debugMaster;
     else if (id == "duplicate") duplicateSelected();
     else if (id == "delete") deleteSelected();
@@ -373,13 +414,18 @@ void handleButton(const std::string& id) {
     else if (id == "type") {
         if (Body* b = selectedBody()) {
             const BodyType next = b->type() == BodyType::Dynamic ? BodyType::Static : b->type() == BodyType::Static ? BodyType::Kinematic : BodyType::Dynamic;
-            world.setBodyType(selected, next); statusMessage = "Body type: " + bodyTypeName(next) + ".";
+            const bool ok = world.setBodyType(selected, next);
+            statusMessage = ok ? "Body type: " + bodyTypeName(next) + "." : "Body type change rejected.";
         }
     } else if (id == "sensor" || id == "bullet" || id == "fixed") {
         if (Body* b = selectedBody()) {
-            if (id == "bullet") world.setBullet(selected, !b->bullet());
-            else if (id == "fixed") world.setFixedRotation(selected, !b->fixedRotation());
-            else if (const ColliderDef* c = selectedCollider(b)) { ColliderDef next = *c; next.sensor = !next.sensor; world.updateCollider(selected, 0, next); }
+            if (id == "bullet") { const bool enabled = !b->bullet(); const bool ok = world.setBullet(selected, enabled); statusMessage = ok ? (enabled ? "CCD enabled." : "CCD disabled.") : "CCD change rejected."; }
+            else if (id == "fixed") { const bool fixed = !b->fixedRotation(); const bool ok = world.setFixedRotation(selected, fixed); statusMessage = ok ? (fixed ? "Rotation locked." : "Rotation unlocked.") : "Rotation change rejected."; }
+            else if (const ColliderDef* c = selectedCollider(b)) {
+                ColliderDef next = *c; next.sensor = !next.sensor;
+                if (world.updateCollider(selected, 0, next)) statusMessage = next.sensor ? "Sensor enabled: contacts do not resolve." : "Sensor disabled.";
+                else statusMessage = "Sensor change rejected.";
+            }
         }
     } else if (id == "scene-basic") createScene(Scene::Basic);
     else if (id == "scene-stack") createScene(Scene::Stacking);
@@ -423,34 +469,49 @@ void selectAt(Vec2 p) {
     for (auto it = ids.rbegin(); it != ids.rend(); ++it) {
         if (std::find(hits.begin(), hits.end(), *it) != hits.end()) { selected = *it; break; }
     }
-    statusMessage = selected ? "Selected body #" + std::to_string(selected) + "." : "Selection cleared.";
+    if (selected) {
+        page = Page::Inspect;
+        statusMessage = "Selected body #" + std::to_string(selected) + ".";
+    } else statusMessage = "Selection cleared.";
 }
-bool playerGrounded() {
-    if (!playerBody) return false;
+BodyId controlledBodyId() {
+    if (selected) {
+        const Body* current = world.body(selected);
+        return current && current->enabled() && current->type() == BodyType::Dynamic ? selected : kInvalidBodyId;
+    }
+    const Body* player = world.body(playerBody);
+    return player && player->enabled() && player->type() == BodyType::Dynamic ? playerBody : kInvalidBodyId;
+}
+bool bodyGrounded(BodyId id) {
+    if (!id) return false;
     for (const DebugContact& contact : world.debugContacts()) {
-        if (contact.bodyA == playerBody && contact.normal.y > .55f) return true;
-        if (contact.bodyB == playerBody && contact.normal.y < -.55f) return true;
+        if (contact.sensor) continue;
+        if (contact.bodyA == id && contact.normal.y > .55f) return true;
+        if (contact.bodyB == id && contact.normal.y < -.55f) return true;
     }
     return false;
 }
-void jumpPlayer() {
-    Body* player = world.body(playerBody);
-    if (!player || player->type() != BodyType::Dynamic || !playerGrounded()) return;
-    player->applyImpulse({0.f, -player->mass() * 390.f});
-    statusMessage = "Jump!";
+void jumpControlledBody() {
+    const BodyId id = controlledBodyId();
+    Body* controlled = world.body(id);
+    if (!controlled) { statusMessage = "Select a dynamic body to control."; return; }
+    if (!bodyGrounded(id)) { statusMessage = "Jump requires contact with a non-sensor surface."; return; }
+    controlled->applyImpulse({0.f, -controlled->mass() * 390.f});
+    statusMessage = "Jump impulse applied to body #" + std::to_string(id) + ".";
 }
-void updatePlayerInput() {
-    Body* player = world.body(playerBody);
-    if (!player || player->type() != BodyType::Dynamic || focusedField.size() || paused) return;
+void updateControlledInput() {
+    const BodyId id = controlledBodyId();
+    Body* controlled = world.body(id);
+    if (!controlled || focusedField.size() || paused) return;
     const float horizontal = static_cast<float>(moveRight) - static_cast<float>(moveLeft);
     const float vertical = static_cast<float>(moveDown) - static_cast<float>(moveUp);
     const float targetX = horizontal * 260.f;
-    const float desiredForceX = (targetX - player->velocity().x) * player->mass() * 9.f;
-    const float maxForceX = player->mass() * 1800.f;
+    const float desiredForceX = (targetX - controlled->velocity().x) * controlled->mass() * 9.f;
+    const float maxForceX = controlled->mass() * 1800.f;
     const float forceXValue = clamp(desiredForceX, -maxForceX, maxForceX);
-    const float forceYValue = vertical * player->mass() * 1250.f;
-    if (horizontal != 0.f || std::abs(player->velocity().x) > 1.f || vertical != 0.f)
-        player->applyForce({forceXValue, forceYValue});
+    const float forceYValue = vertical * controlled->mass() * 1250.f;
+    if (horizontal != 0.f || std::abs(controlled->velocity().x) > 1.f || vertical != 0.f)
+        controlled->applyForce({forceXValue, forceYValue});
 }
 
 void drawBody(sf::RenderWindow& window, const Body& body) {
@@ -489,8 +550,10 @@ void drawBody(sf::RenderWindow& window, const Body& body) {
     }
     if (debugMaster && debugFlags.velocity && (isSelected || body.velocity().length() > 5.f))
         drawArrow(window, body.position(), body.velocity(), sf::Color(90, 215, 245), .12f);
-    if (debugMaster && debugFlags.force && body.accumulatedForce().length() > 1.f)
-        drawArrow(window, body.position(), body.accumulatedForce(), sf::Color(250, 160, 60), .0015f);
+    Vec2 force = body.accumulatedForce();
+    if (body.id() == recentForceBody && recentForceSeconds > 0.f) force = recentForce;
+    if (debugMaster && debugFlags.force && force.length() > .01f)
+        drawArrow(window, body.position(), force, sf::Color(250, 160, 60), 24.f / force.length());
     if (debugMaster && debugFlags.sleeping && body.type() == BodyType::Dynamic && !body.awake()) {
         sf::CircleShape mark(3.f); mark.setPosition({body.position().x - 3.f, body.position().y - 3.f}); mark.setFillColor(sf::Color(145, 150, 165)); window.draw(mark);
     }
@@ -528,7 +591,7 @@ void drawToolbar(sf::RenderWindow& window) {
         {"play", paused ? "Resume" : "Pause", 72.f, paused}, {"step", "Step", 52.f, false}, {"reset", "Reset", 55.f, false},
         {"clear", "Clear", 52.f, false}, {"circle", "Circle", 60.f, spawnMode == "circle"}, {"box", "Box", 48.f, spawnMode == "box"},
         {"platform", "Platform", 72.f, spawnMode == "platform"}, {"select", "Select", 58.f, spawnMode == "select"},
-        {"move", "Move", 48.f, false}, {"debugMaster", "Overlays", 70.f, debugMaster},
+        {"move", "Move", 48.f, spawnMode == "move"}, {"debugMaster", "Overlays", 70.f, debugMaster},
         {"tab-create", "Spawn Menu", 88.f, page == Page::Create}, {"tab-debug", "Debug Menu", 88.f, page == Page::Debug}};
     for (const auto& [id, label, width, active] : buttons) { addButton(window, id, label, x, y, width, 34.f, active); x += width + 4.f; }
 }
@@ -566,6 +629,7 @@ void drawPanel(sf::RenderWindow& window) {
             const ColliderDef* c = selectedCollider(body);
             drawText(window, "Mass " + number(body->mass()) + "  invMass " + number(body->inverseMass()) + "  inertia " + number(body->inertia()), kPanelX + 12, 102, 10, sf::Color(180, 188, 199));
             drawText(window, std::string(body->awake() ? "Awake" : "Sleeping") + "  |  " + (c ? (std::holds_alternative<Circle>(c->shape) ? "Circle" : std::holds_alternative<Box>(c->shape) ? "Box" : std::holds_alternative<Polygon>(c->shape) ? "Polygon" : "Segment") : "No collider") + "  | speed " + number(body->velocity().length()), kPanelX + 12, 119, 10, sf::Color(180, 188, 199));
+            if (body->type() == BodyType::Dynamic) drawText(window, "Controls: A/D move  W/S thrust  Space jump", kPanelX + 12, 130, 10, sf::Color(103, 208, 232));
             fieldRow(window, 143, "posX", "Position X", number(body->position().x), "posY", "Position Y", number(body->position().y));
             fieldRow(window, 189, "angle", "Rotation (deg)", number(degrees(body->rotation())), "velX", "Velocity X", number(body->velocity().x));
             fieldRow(window, 235, "velY", "Velocity Y", number(body->velocity().y), "angularVelocity", "Angular velocity", number(body->angularVelocity()));
@@ -583,8 +647,8 @@ void drawPanel(sf::RenderWindow& window) {
             addButton(window, "delete", "Delete", kPanelX + 113, 550, 78, 27);
             addButton(window, "stop", "Stop motion", kPanelX + 197, 550, 98, 27);
             addButton(window, "wake", "Wake", kPanelX + 301, 550, 41, 27);
-            drawText(window, "FORCE / IMPULSE  (world-space at body center)", kPanelX + 12, 590, 12, sf::Color(130, 197, 232));
-            fieldRow(window, 610, "forceX", "Force X", number(forceX), "forceY", "Force Y", number(forceY));
+            drawText(window, "FORCE / IMPULSE  (center; Y+ is downward)", kPanelX + 12, 590, 12, sf::Color(130, 197, 232));
+            fieldRow(window, 610, "forceX", "Force X (engine units)", number(forceX), "forceY", "Force Y (engine units)", number(forceY));
             fieldRow(window, 656, "impulseX", "Impulse X", number(impulseX), "impulseY", "Impulse Y", number(impulseY));
             addButton(window, "force", "Apply force", kPanelX + 12, 710, 104, 30);
             addButton(window, "impulse", "Apply impulse", kPanelX + 124, 710, 112, 30);
@@ -635,7 +699,7 @@ void drawPanel(sf::RenderWindow& window) {
         sf::CircleShape marker(4.f); marker.setPosition({kPanelX + 12, 417}); marker.setFillColor(sf::Color(255, 92, 190)); window.draw(marker); drawText(window, "Contact point and normal", kPanelX + 29, 414, 12);
         drawRect(window, {kPanelX + 12, 445, 16, 12}, sf::Color::Transparent, sf::Color(245, 170, 75), 1.f); drawText(window, "Collider AABB", kPanelX + 40, 442, 12);
         drawText(window, "Vectors use world units with visual scale.", kPanelX + 12, 485, 11, sf::Color(164, 174, 189));
-        drawText(window, "The cyan body is the WASD player.", kPanelX + 12, 504, 11, sf::Color(164, 174, 189));
+        drawText(window, "The selected dynamic body receives WASD.", kPanelX + 12, 504, 11, sf::Color(164, 174, 189));
     }
     const sf::Color statusColor = statusMessage.find("Invalid") != std::string::npos || statusMessage.find("rejected") != std::string::npos ? sf::Color(240, 132, 115) : sf::Color(147, 158, 175);
     drawText(window, statusMessage.substr(0, 46), kPanelX + 12, 774, 10, statusColor);
@@ -676,7 +740,8 @@ int main() {
             if (event->is<sf::Event::Closed>()) window.close();
             if (!event->is<sf::Event::TextEntered>() && suppressTextCharacter) suppressTextCharacter = 0;
             if (const auto* released = event->getIf<sf::Event::KeyReleased>()) {
-                if (released->code == sf::Keyboard::Key::A) moveLeft = false;
+                if (released->code == sf::Keyboard::Key::Space) jumpKeyDown = false;
+                else if (released->code == sf::Keyboard::Key::A) moveLeft = false;
                 else if (released->code == sf::Keyboard::Key::D) moveRight = false;
                 else if (released->code == sf::Keyboard::Key::W) moveUp = false;
                 else if (released->code == sf::Keyboard::Key::S) moveDown = false;
@@ -714,7 +779,10 @@ int main() {
                 else if (key->code == sf::Keyboard::Key::D) moveRight = true;
                 else if (key->code == sf::Keyboard::Key::W) moveUp = true;
                 else if (key->code == sf::Keyboard::Key::S) moveDown = true;
-                else if (key->code == sf::Keyboard::Key::Space) jumpPlayer();
+                else if (key->code == sf::Keyboard::Key::Space) {
+                    if (!jumpKeyDown) jumpControlledBody();
+                    jumpKeyDown = true;
+                }
                 else if (key->code == sf::Keyboard::Key::P) paused = !paused;
                 else if (key->code == sf::Keyboard::Key::Period) { paused = true; stepRequested = true; }
                 else if (key->code == sf::Keyboard::Key::R) createScene(scene);
@@ -736,12 +804,16 @@ int main() {
                 const Vec2 point = worldPoint(window, pressed->position);
                 if (spawnMode == "circle" || spawnMode == "box" || spawnMode == "platform") {
                     spawnAt(point, spawnMode); spawnMode = "select";
-                } else {
+                } else if (spawnMode == "move") {
+                    dragging = false;
                     selectAt(point);
                     if (Body* body = selectedBody()) {
                         dragging = true; dragTarget = point; dragOffset = body->position() - point;
                         dragLocalAnchor = body->transform().pointToLocal(point);
                     }
+                } else {
+                    dragging = false;
+                    selectAt(point);
                 }
             }
             if (const auto* released = event->getIf<sf::Event::MouseButtonReleased>()) {
@@ -759,6 +831,11 @@ int main() {
                     dragTarget = worldPoint(window, moved->position);
                     if (paused || (selectedBody() && selectedBody()->type() != BodyType::Dynamic)) {
                         if (Body* body = selectedBody()) world.setTransform(selected, dragTarget + dragOffset, body->rotation());
+                    } else if (Body* body = selectedBody()) {
+                        const Vec2 anchor = body->transform().pointToWorld(dragLocalAnchor);
+                        recentForceBody = selected;
+                        recentForce = (dragTarget - anchor) * 100.f - body->velocity() * 18.f;
+                        recentForceSeconds = 0.25f;
                     }
                 }
             }
@@ -783,7 +860,11 @@ int main() {
                 body->applyForce(force, anchor);
             }
         }
-        updatePlayerInput();
+        updateControlledInput();
+        if (recentForceSeconds > 0.f) {
+            recentForceSeconds = std::max(0.f, recentForceSeconds - frameTime);
+            if (recentForceSeconds == 0.f) recentForceBody = kInvalidBodyId;
+        }
         if (stepRequested) { world.stepFixed(); stepRequested = false; }
         else if (!paused) world.step(frameTime * simulationSpeed);
 
@@ -796,7 +877,7 @@ int main() {
         window.setView(window.getDefaultView());
         controls.clear(); drawToolbar(window); drawPanel(window);
         drawRect(window, {0.f, kToolbarHeight, kViewWidth, 1.f}, sf::Color(81, 90, 105));
-        drawText(window, "WASD move   Space jump   P pause   . step   LMB select/drag   MMB pan   Wheel zoom", 12, 774, 11, sf::Color(159, 170, 186));
+        drawText(window, "WASD control selected dynamic   Space jump   P pause   . step   Select click   Move drag   MMB pan   Wheel zoom", 12, 774, 10, sf::Color(159, 170, 186));
         window.display();
     }
     return 0;

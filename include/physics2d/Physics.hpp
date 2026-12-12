@@ -148,6 +148,7 @@ struct DebugContact {
     Vec2 point{};
     Vec2 normal{};
     float penetration = 0.0f;
+    bool sensor = false;
 };
 struct DebugJoint {
     BodyId bodyA = kInvalidBodyId;
