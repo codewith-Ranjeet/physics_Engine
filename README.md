@@ -35,6 +35,12 @@ Run `bin/demo.exe` from the repository, or run `build/bin/demo.exe` after buildi
 
 To build the library and headless tests without SFML, add `-DPHYSICS2D_BUILD_DEMO=OFF`. To build only the library, also add `-DPHYSICS2D_BUILD_TESTS=OFF`. The core target is `physics2d::physics2d`, with public headers under `include/physics2d`.
 
+## Native Linux build
+
+On Linux, run `bash tools/build_linux.sh`. It uses Ninja when installed (otherwise CMake's default generator), configures a separate `build-linux` Release build, builds the demo and tests, runs CTest, and separately builds the SFML-free core in `build-linux-core`. On success it stages the native executable, bundled font, font license, and launch guide in `dist/linux/`. The script must run on Linux; it does not use Wine or a cross-compiler.
+
+Install a native C++17 compiler, CMake 3.22 or newer, and SFML **3.1** development libraries for Graphics, Window, and System. SFML 2.x is not compatible with this demo. Ninja is optional. At runtime, the Linux system must provide SFML 3.1 and its graphics/window-system dependencies (including FreeType and the active X11 or Wayland stack). The Roboto UI font is bundled under the SIL Open Font License 1.1.
+
 ## Playground controls
 
 - **W / A / S / D**: control the selected dynamic body (W/S apply vertical thrust; A/D move horizontally). If nothing is selected, the default player is controlled.

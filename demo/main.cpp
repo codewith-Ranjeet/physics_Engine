@@ -5,12 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <vector>
 
@@ -720,11 +722,31 @@ void handleFieldCommit() {
     focusedField.clear(); fieldBuffer.clear();
 }
 
+bool loadUiFont(const char* executablePath) {
+    std::vector<std::filesystem::path> candidates;
+    if (executablePath && *executablePath) {
+        std::error_code error;
+        const auto absoluteExecutable = std::filesystem::absolute(executablePath, error);
+        if (!error) candidates.push_back(absoluteExecutable.parent_path() / "assets" / "fonts" / "Roboto.ttf");
+    }
+    candidates.emplace_back("assets/fonts/Roboto.ttf");
+#ifdef _WIN32
+    candidates.emplace_back("C:/Windows/Fonts/segoeui.ttf");
+    candidates.emplace_back("C:/Windows/Fonts/arial.ttf");
+#else
+    candidates.emplace_back("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+    candidates.emplace_back("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf");
+#endif
+    for (const auto& candidate : candidates)
+        if (font.openFromFile(candidate.string())) return true;
+    return false;
+}
+
 } // namespace
 
-int main() {
-    if (!font.openFromFile("C:/Windows/Fonts/segoeui.ttf") && !font.openFromFile("C:/Windows/Fonts/arial.ttf")) {
-        std::cerr << "Could not load a system UI font.\n"; return 1;
+int main(int argc, char** argv) {
+    if (!loadUiFont(argc > 0 ? argv[0] : nullptr)) {
+        std::cerr << "Could not load the bundled Roboto font or a system fallback.\n"; return 1;
     }
     worldView.setSize({kViewWidth, 750.f});
     worldView.setCenter({460.f, 375.f});

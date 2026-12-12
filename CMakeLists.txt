@@ -35,6 +35,15 @@ if(PHYSICS2D_BUILD_DEMO)
     set_target_properties(physics_demo PROPERTIES
         OUTPUT_NAME "demo"
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    add_custom_command(TARGET physics_demo POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:physics_demo>/assets/fonts"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Roboto.ttf"
+            "$<TARGET_FILE_DIR:physics_demo>/assets/fonts/Roboto.ttf"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/OFL.txt"
+            "$<TARGET_FILE_DIR:physics_demo>/assets/fonts/OFL.txt"
+        VERBATIM)
     if(WIN32)
         add_custom_command(TARGET physics_demo POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

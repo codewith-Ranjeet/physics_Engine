@@ -1,5 +1,6 @@
 """Small CMake wrapper for the Physics Engine project."""
 import argparse
+import os
 import platform
 import shutil
 import subprocess
@@ -11,6 +12,8 @@ BUILD_DIR = ROOT_DIR / "build"
 GCC = Path(r"C:\toolchains\mingw64\bin\g++.exe")
 CMAKE_CANDIDATES = [GCC.with_name("cmake.exe"), Path(r"C:\Program Files\CMake\bin\cmake.exe")]
 SFML_DIR = Path(r"C:\SFML\lib\cmake\SFML")
+if os.environ.get("SFML_DIR"):
+    SFML_DIR = Path(os.environ["SFML_DIR"])
 
 
 def find_cmake():
@@ -61,6 +64,9 @@ def publish_demo():
     for artifact in built_bin.iterdir():
         if artifact.is_file() and (artifact.name == demo.name or artifact.suffix.lower() == ".dll"):
             shutil.copy2(artifact, output_bin / artifact.name)
+    built_assets = built_bin / "assets"
+    if built_assets.is_dir():
+        shutil.copytree(built_assets, output_bin / "assets", dirs_exist_ok=True)
     print("Demo ready: " + str(output_bin / demo.name), flush=True)
 
 
@@ -85,6 +91,8 @@ def main():
                 print(result.stdout.splitlines()[0])
             if SFML_DIR.is_dir():
                 print("SFML package: " + str(SFML_DIR))
+            elif platform.system() != "Windows":
+                print("CMake will search for SFML 3.1 in the native package paths; set SFML_DIR for a custom install.")
             else:
                 print("SFML package not found at C:/SFML. Use build --headless or set SFML_DIR.")
         elif args.command == "build":
