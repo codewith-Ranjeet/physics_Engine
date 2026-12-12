@@ -284,6 +284,15 @@ private:
     struct Joint;
     struct Contact;
     void singleStep(float dt);
+    void applyJointForces();
+    void integrateVelocities(float step);
+    void advanceContinuousBodies(float step);
+    std::vector<Contact> detectContacts() const;
+    void warmStartContacts(std::vector<Contact>& current) const;
+    void solveContacts(std::vector<Contact>& current);
+    void solveJointPositions();
+    void updateContactEvents(const std::vector<Contact>& previous);
+    void updateSleeping(float dt);
     void updateMass(Body& body);
     Body* findBody(BodyId id);
     const Body* findBody(BodyId id) const;

@@ -14,7 +14,34 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(PHYSICS2D_BUILD_DEMO "Build the SFML visualization demo" ON)
 option(PHYSICS2D_BUILD_TESTS "Build the headless physics tests" ON)
 
-add_library(physics2d src/physics/Physics.cpp)
+add_library(physics2d
+    # Math and broad phase
+    src/physics/math/Math.cpp
+    src/physics/collision/BroadPhase.cpp
+
+    # Shapes, mass properties, and narrow phase
+    src/physics/body/MassProperties.cpp
+    src/physics/collision/Geometry.cpp
+    src/physics/collision/NarrowPhase.cpp
+    src/physics/collision/Shape.cpp
+
+    # Body state and constraint systems
+    src/physics/body/Body.cpp
+    src/physics/constraints/Constraints.cpp
+
+    # Dynamics and contact solving
+    src/physics/dynamics/ContinuousCollision.cpp
+    src/physics/dynamics/ContinuousWorld.cpp
+    src/physics/dynamics/Integrator.cpp
+    src/physics/dynamics/Solver.cpp
+
+    # Queries and world orchestration
+    src/physics/queries/Raycast.cpp
+    src/physics/queries/WorldQueries.cpp
+    src/physics/world/ContactManager.cpp
+    src/physics/world/PhysicsWorld.cpp
+    src/physics/world/Sleeping.cpp
+    src/physics/world/WorldStep.cpp)
 add_library(physics2d::physics2d ALIAS physics2d)
 target_include_directories(physics2d PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_compile_features(physics2d PUBLIC cxx_std_17)
@@ -29,7 +56,19 @@ if(PHYSICS2D_BUILD_DEMO)
         set(SFML_DIR "C:/SFML/lib/cmake/SFML")
     endif()
     find_package(SFML 3.1 COMPONENTS Graphics REQUIRED)
-    add_executable(physics_demo demo/application/main.cpp)
+    add_executable(physics_demo
+        demo/main.cpp
+        demo/application/Application.cpp
+        demo/application/Camera.cpp
+        demo/application/DemoState.cpp
+        demo/input/InputHandler.cpp
+        demo/rendering/Renderer.cpp
+        demo/debug/DebugRenderer.cpp
+        demo/ui/UIManager.cpp
+        demo/ui/Widgets.cpp
+        demo/ui/Toolbar.cpp
+        demo/ui/Inspector.cpp
+        demo/scenes/SceneManager.cpp)
     target_link_libraries(physics_demo PRIVATE physics2d::physics2d SFML::Graphics)
     target_compile_features(physics_demo PRIVATE cxx_std_17)
     set_target_properties(physics_demo PROPERTIES
