@@ -1,110 +1,50 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(PhysicsEngine VERSION 1.0 LANGUAGES CXX)
+# Prefer the requested MinGW toolchain on a fresh Windows configure. Explicit
+# -DCMAKE_CXX_COMPILER still wins when a caller deliberately selects another.
+if(WIN32 AND NOT DEFINED CMAKE_CXX_COMPILER AND EXISTS "C:/toolchains/mingw64/bin/g++.exe")
+    set(CMAKE_CXX_COMPILER "C:/toolchains/mingw64/bin/g++.exe" CACHE FILEPATH "C++ compiler")
+endif()
 
-# --------------------------------------------------
-# C++ standard
-# --------------------------------------------------
-
+project(PhysicsEngine VERSION 2.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# --------------------------------------------------
-# SFML dependency
-# --------------------------------------------------
+option(PHYSICS2D_BUILD_DEMO "Build the SFML visualization demo" ON)
+option(PHYSICS2D_BUILD_TESTS "Build the headless physics tests" ON)
 
-set(SFML_BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
-set(SFML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(SFML_BUILD_TEST_SUITE OFF CACHE BOOL "" FORCE)
-
-option(ENGINE_FETCH_DEPS "Download project dependencies" OFF)
-
-if(ENGINE_FETCH_DEPS)
-
-    include(FetchContent)
-
-    FetchContent_Declare(
-        SFML
-        URL https://github.com/SFML/SFML/archive/refs/tags/3.0.2.tar.gz
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        SOURCE_DIR "${CMAKE_SOURCE_DIR}/.deps/sfml-src"
-        BINARY_DIR "${CMAKE_SOURCE_DIR}/.deps/sfml-build"
-    )
-
-    FetchContent_MakeAvailable(SFML)
-
+add_library(physics2d src/Physics.cpp)
+add_library(physics2d::physics2d ALIAS physics2d)
+target_include_directories(physics2d PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_compile_features(physics2d PUBLIC cxx_std_17)
+if(MSVC)
+    target_compile_options(physics2d PRIVATE /W4 /permissive-)
 else()
-
-    if(NOT EXISTS "${CMAKE_SOURCE_DIR}/.deps/sfml-src/CMakeLists.txt")
-        message(FATAL_ERROR
-            "SFML dependency not found.\n"
-            "Run 'engine deps' first."
-        )
-    endif()
-
-    add_subdirectory(
-        "${CMAKE_SOURCE_DIR}/.deps/sfml-src"
-        "${CMAKE_SOURCE_DIR}/.deps/sfml-build"
-    )
-
+    target_compile_options(physics2d PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# --------------------------------------------------
-# Engine executable
-# --------------------------------------------------
+if(PHYSICS2D_BUILD_DEMO)
+    if(WIN32 AND NOT SFML_DIR AND EXISTS "C:/SFML/lib/cmake/SFML/SFMLConfig.cmake")
+        set(SFML_DIR "C:/SFML/lib/cmake/SFML")
+    endif()
+    find_package(SFML 3.1 COMPONENTS Graphics REQUIRED)
+    add_executable(physics_demo demo/main.cpp)
+    target_link_libraries(physics_demo PRIVATE physics2d::physics2d SFML::Graphics)
+    target_compile_features(physics_demo PRIVATE cxx_std_17)
+    set_target_properties(physics_demo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    if(WIN32)
+        add_custom_command(TARGET physics_demo POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:SFML::Graphics> $<TARGET_FILE:SFML::Window> $<TARGET_FILE:SFML::System>
+                "$<TARGET_FILE_DIR:physics_demo>"
+            VERBATIM)
+    endif()
+endif()
 
-add_executable(engine
-
-    src/main.cpp
-
-    src/physics/PhysicsObject.cpp
-    src/physics/PhysicsWorld.cpp
-
-    src/input/InputHandler.cpp
-
-    src/rendering/Renderer.cpp
-
-    src/collision/Collider.cpp
-    src/collision/Collision.cpp
-)
-
-
-# --------------------------------------------------
-# Link SFML
-# --------------------------------------------------
-
-target_link_libraries(engine PRIVATE
-    SFML::Graphics
-    SFML::Window
-    SFML::System
-)
-
-
-# --------------------------------------------------
-# Output
-# --------------------------------------------------
-
-set_target_properties(engine PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin"
-)
-
-
-# --------------------------------------------------
-# Windows: copy SFML DLLs
-# --------------------------------------------------
-
-if(WIN32)
-
-    add_custom_command(TARGET engine POST_BUILD
-
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:SFML::Graphics>
-        $<TARGET_FILE:SFML::Window>
-        $<TARGET_FILE:SFML::System>
-
-        "${CMAKE_SOURCE_DIR}/bin"
-
-    )
-
+if(PHYSICS2D_BUILD_TESTS)
+    enable_testing()
+    add_executable(physics_tests tests/physics_tests.cpp)
+    target_link_libraries(physics_tests PRIVATE physics2d::physics2d)
+    add_test(NAME physics_tests COMMAND physics_tests)
 endif()

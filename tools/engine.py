@@ -1,249 +1,102 @@
+"""Small CMake wrapper for the Physics Engine project."""
 import argparse
-import os
 import platform
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-
-# --------------------------------------------------
-# Project paths
-# --------------------------------------------------
-
 ROOT_DIR = Path(__file__).resolve().parent.parent
-
 BUILD_DIR = ROOT_DIR / "build"
-BIN_DIR = ROOT_DIR / "bin"
-DEPS_DIR = ROOT_DIR / ".deps"
-SFML_SOURCE_DIR = DEPS_DIR / "sfml-src"
-SFML_BUILD_DIR = DEPS_DIR / "sfml-build"
-
-
-# --------------------------------------------------
-# Helpers
-# --------------------------------------------------
-
-def run(command):
-    """Run a command and stop if it fails."""
-    print(f"\n> {' '.join(command)}\n")
-
-    result = subprocess.run(command, cwd=ROOT_DIR)
-
-    if result.returncode != 0:
-        sys.exit(result.returncode)
+GCC = Path(r"C:\toolchains\mingw64\bin\g++.exe")
+CMAKE_CANDIDATES = [GCC.with_name("cmake.exe"), Path(r"C:\Program Files\CMake\bin\cmake.exe")]
+SFML_DIR = Path(r"C:\SFML\lib\cmake\SFML")
 
 
 def find_cmake():
-    """Make sure CMake is installed."""
-    cmake = shutil.which("cmake")
-
-    if cmake is None:
-        print("Error: CMake was not found in PATH.")
-        sys.exit(1)
-
-    return cmake
-
-
-def executable_name():
-    """Return the correct executable name for the OS."""
-    if platform.system() == "Windows":
-        return "engine.exe"
-
-    return "engine"
+    found = shutil.which("cmake")
+    if found:
+        return found
+    for candidate in CMAKE_CANDIDATES:
+        if candidate.is_file():
+            return str(candidate)
+    raise RuntimeError("CMake was not found. Install CMake or add it to PATH.")
 
 
-def dependencies_exist():
-    """Check whether SFML dependencies have already been prepared."""
-    sfml_cmake = SFML_SOURCE_DIR / "CMakeLists.txt"
-
-    return sfml_cmake.exists()
+def run(command):
+    print("\n> " + subprocess.list2cmdline([str(arg) for arg in command]), flush=True)
+    subprocess.run([str(arg) for arg in command], cwd=ROOT_DIR, check=True)
 
 
-# --------------------------------------------------
-# Commands
-# --------------------------------------------------
+def configure(cmake, headless=False):
+    command = [cmake, "-S", str(ROOT_DIR), "-B", str(BUILD_DIR)]
+    if platform.system() == "Windows" and GCC.is_file():
+        command += ["-G", "MinGW Makefiles", "-DCMAKE_CXX_COMPILER=" + str(GCC)]
+        make = GCC.with_name("mingw32-make.exe")
+        if make.is_file():
+            command += ["-DCMAKE_MAKE_PROGRAM=" + str(make)]
+    command += ["-DPHYSICS2D_BUILD_DEMO=" + ("OFF" if headless else "ON")]
+    command += ["-DCMAKE_BUILD_TYPE=Release"]
+    if not headless and SFML_DIR.is_dir():
+        command += ["-DSFML_DIR=" + str(SFML_DIR)]
+    run(command)
 
-def deps():
-    """
-    Prepare/download project dependencies.
 
-    This command is responsible for making sure SFML
-    exists inside .deps/.
-    """
-
-    if dependencies_exist():
-        print("SFML source already exists.")
-        print("Dependencies are already prepared.")
-        return
-
-    print("SFML source not found.")
-    print("Preparing dependencies...")
-
+def build(headless=False):
     cmake = find_cmake()
+    configure(cmake, headless)
+    run([cmake, "--build", str(BUILD_DIR), "--config", "Release"])
 
-    run([
-        cmake,
-        "-S", str(ROOT_DIR),
-        "-B", str(BUILD_DIR),
-        "-DENGINE_FETCH_DEPS=ON"
-    ])
-
-    print("\nDependencies prepared successfully!")
-
-
-def build():
-    """
-    Build the engine.
-
-    This command NEVER downloads dependencies.
-    Dependencies must already exist.
-    """
-
-    if not dependencies_exist():
-        print("Error: Dependencies have not been prepared.")
-        print("Run 'engine deps' first.")
-        sys.exit(1)
-
-    cmake = find_cmake()
-
-    run([
-        cmake,
-        "-S", str(ROOT_DIR),
-        "-B", str(BUILD_DIR),
-        "-DENGINE_FETCH_DEPS=OFF"
-    ])
-
-    run([
-        cmake,
-        "--build", str(BUILD_DIR),
-        "--config", "Release"
-    ])
-
-    print("\nBuild successful!")
-
-
-def start():
-    """Run the compiled engine."""
-
-    executable = BIN_DIR / executable_name()
-
-    if not executable.exists():
-        print("Error: engine executable not found.")
-        print("Run 'engine build' first.")
-        sys.exit(1)
-
-    run([str(executable)])
-
-
-def remove_readonly(func, path, exc_info):
-    """
-    Make a read-only file writable and retry the operation.
-    Needed mainly for Windows when deleting fetched dependencies.
-    """
-    os.chmod(path, 0o700)
-    func(path)
-
-
-def clean():
-    """Remove build files but keep dependencies."""
-    if BIN_DIR.exists():
-        shutil.rmtree(BIN_DIR, onerror=remove_readonly)
-
-    if BUILD_DIR.exists():
-        shutil.rmtree(BUILD_DIR, onerror=remove_readonly)
-        print("Build directory removed.")
-    else:
-        print("Nothing to clean.")
-
-
-def deep_clean():
-    """Remove build files and downloaded dependencies."""
-
-    clean()
-
-    if DEPS_DIR.exists():
-        shutil.rmtree(DEPS_DIR, onerror=remove_readonly)
-        print("Dependency directory removed.")
-    else:
-        print("No dependency directory found.")
-
-    print("Deep clean complete.")
-
-
-def rebuild():
-    """Clean and build without downloading dependencies."""
-
-    clean()
-    build()
-
-
-# --------------------------------------------------
-# CLI
-# --------------------------------------------------
 
 def main():
-
-    parser = argparse.ArgumentParser(
-        prog="engine",
-        description="Physics Engine development tool"
-    )
-
-    subparsers = parser.add_subparsers(dest="command")
-
-    subparsers.add_parser(
-        "deps",
-        help="Prepare/download project dependencies"
-    )
-
-    subparsers.add_parser(
-        "build",
-        help="Build the engine"
-    )
-
-    subparsers.add_parser(
-        "start",
-        help="Run the engine"
-    )
-
-    subparsers.add_parser(
-        "clean",
-        help="Remove build files"
-    )
-
-    subparsers.add_parser(
-        "rebuild",
-        help="Clean and build the engine"
-    )
-
-    subparsers.add_parser(
-        "deep-clean",
-        help="Remove build files and downloaded dependencies"
-    )
-
+    parser = argparse.ArgumentParser(prog="engine", description="Physics Engine CMake helper")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("deps", help="Check the installed CMake and SFML dependencies")
+    build_parser = commands.add_parser("build", help="Configure and build the engine")
+    build_parser.add_argument("--headless", action="store_true", help="Build the core and tests without SFML")
+    commands.add_parser("test", help="Build and run headless physics tests")
+    commands.add_parser("start", help="Run the SFML demo")
+    commands.add_parser("clean", help="Remove CMake build output")
+    rebuild_parser = commands.add_parser("rebuild", help="Clean and build the engine")
+    rebuild_parser.add_argument("--headless", action="store_true")
     args = parser.parse_args()
-
-    if args.command == "deps":
-        deps()
-
-    elif args.command == "build":
-        build()
-
-    elif args.command == "start":
-        start()
-
-    elif args.command == "clean":
-        clean()
-
-    elif args.command == "rebuild":
-        rebuild()
-
-    elif args.command == "deep-clean":
-        deep_clean()
-
-    else:
-        parser.print_help()
+    try:
+        if args.command == "deps":
+            cmake = find_cmake()
+            print("CMake: " + cmake)
+            if platform.system() == "Windows" and GCC.is_file():
+                result = subprocess.run([str(GCC), "--version"], check=True, text=True, capture_output=True)
+                print(result.stdout.splitlines()[0])
+            if SFML_DIR.is_dir():
+                print("SFML package: " + str(SFML_DIR))
+            else:
+                print("SFML package not found at C:/SFML. Use build --headless or set SFML_DIR.")
+        elif args.command == "build":
+            build(args.headless)
+        elif args.command == "test":
+            build(headless=True)
+            run([find_cmake(), "--build", str(BUILD_DIR), "--target", "physics_tests"])
+            run([find_cmake(), "--build", str(BUILD_DIR), "--target", "test"])
+        elif args.command == "start":
+            exe = BUILD_DIR / "bin" / ("physics_demo.exe" if platform.system() == "Windows" else "physics_demo")
+            if not exe.is_file():
+                raise RuntimeError("Demo executable not found. Run 'engine build' first.")
+            run([str(exe)])
+        elif args.command == "clean":
+            if BUILD_DIR.exists():
+                shutil.rmtree(BUILD_DIR)
+                print("Build output removed.")
+            else:
+                print("Nothing to clean.")
+        elif args.command == "rebuild":
+            if BUILD_DIR.exists():
+                shutil.rmtree(BUILD_DIR)
+            build(args.headless)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        print("Error: " + str(error), file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
