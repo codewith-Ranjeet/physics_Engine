@@ -78,12 +78,17 @@ world.step(1.0f / 60.0f); // accumulator advances at a fixed simulation step
 ## Layout
 
 ```text
-include/physics2d/Physics.hpp   Public engine API
-src/Physics.cpp                 SFML-independent implementation
-demo/main.cpp                   SFML demo and drawing adapter
+assets/fonts/                   Bundled Roboto font and OFL license
+include/physics2d/Physics.hpp   Stable public engine API
+src/physics/Physics.cpp         SFML-independent physics implementation
+demo/application/main.cpp       SFML app, scenes, input, UI, rendering, and debug overlays
 tests/physics_tests.cpp         Headless regression tests
 docs/                           Architecture, algorithms, and controls
+tools/                          Windows/Python and native Linux build helpers
+packaging/linux/                 Linux distribution launch guide template
 ```
+
+The physics core and the playground are each kept in one translation unit. Their current implementations combine closely related responsibilities, so they remain intact rather than being split into empty or artificial modules. Moving the files into `physics/` and `application/` makes their roles clearer while preserving the public include path and runtime behavior.
 
 ## Known limitations
 

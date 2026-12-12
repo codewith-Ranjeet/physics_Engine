@@ -2,9 +2,9 @@
 
 ## Modules
 
-`physics2d` is a C++17 library built from `src/Physics.cpp` and the public header `include/physics2d/Physics.hpp`. It contains all math, ownership, shape data, integration, collision detection, solving, constraints, and query APIs. It does not include SFML headers.
+`physics2d` is a C++17 library built from `src/physics/Physics.cpp` and the public header `include/physics2d/Physics.hpp`. It contains all math, ownership, shape data, integration, collision detection, solving, constraints, and query APIs. It does not include SFML headers. The implementation remains one translation unit; the directory names clarify its role without introducing artificial internal modules.
 
-`physics_demo` is an optional client. It creates a world and scene, advances the accumulator, reads body/collider state, and draws it with SFML. It does not participate in collision detection or response. `physics_tests` links only the core library and can be built with the demo disabled.
+`physics_demo` is an optional client whose entry point and UI implementation live together in `demo/application/main.cpp`. It creates a world and scene, advances the accumulator, reads body/collider state, and draws it with SFML. It does not participate in collision detection or response. `physics_tests` links only the core library and can be built with the demo disabled.
 
 ## Ownership and handles
 
