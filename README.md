@@ -80,15 +80,28 @@ world.step(1.0f / 60.0f); // accumulator advances at a fixed simulation step
 ```text
 assets/fonts/                   Bundled Roboto font and OFL license
 include/physics2d/Physics.hpp   Stable public engine API
-src/physics/Physics.cpp         SFML-independent physics implementation
-demo/application/main.cpp       SFML app, scenes, input, UI, rendering, and debug overlays
+src/physics/math/                Vector and AABB implementations
+src/physics/body/                Body operations and mass properties
+src/physics/collision/            Shape geometry, broad phase, narrow phase
+src/physics/dynamics/             Integration, CCD movement, and solver
+src/physics/constraints/          Distance, spring, and revolute joint behavior
+src/physics/queries/              Raycast and overlap/query implementations
+src/physics/world/                 World orchestration, contacts, and sleeping
+src/physics/internal/              Private implementation-only shared types
+demo/main.cpp                     Small application entry point
+demo/application/                 Frame loop, shared state, and camera
+demo/input/                       Keyboard, mouse, and world interaction
+demo/rendering/                   Physics body and drawing primitives
+demo/debug/                       Physics debug overlays
+demo/ui/                          Widgets, toolbar, inspector, and actions
+demo/scenes/                      Scene presets and spawn behavior
 tests/physics_tests.cpp         Headless regression tests
 docs/                           Architecture, algorithms, and controls
 tools/                          Windows/Python and native Linux build helpers
 packaging/linux/                 Linux distribution launch guide template
 ```
 
-The physics core and the playground are each kept in one translation unit. Their current implementations combine closely related responsibilities, so they remain intact rather than being split into empty or artificial modules. Moving the files into `physics/` and `application/` makes their roles clearer while preserving the public include path and runtime behavior.
+The physics implementation and interactive playground are split into real subsystem source files. The public `physics2d/Physics.hpp` umbrella remains the stable include point. The module ownership and step ordering are described in [the architecture guide](docs/architecture.md).
 
 ## Known limitations
 
